@@ -27,7 +27,6 @@ Graduation_Project/
 ├── main/predictors/               # CRG-Net, DiGemo, DMCER
 ├── main/adapters/                 # PKL dialogue adapters
 ├── main/runtime/                  # path/checkpoint configuration
-└── docs/                          # project documentation
 ```
 
 ## 2. Requirements and Installation
