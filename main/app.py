@@ -23,7 +23,7 @@ def diarize_audio(audio, num_speakers=None):
                 from pyannote.audio import Pipeline
             except ImportError as exc:
                 raise RuntimeError(
-                    'Chưa cài pyannote.audio. Chạy: pip install pyannote.audio'
+                    'pyannote.audio is not installed. Run: pip install pyannote.audio'
                 ) from exc
             token = os.environ.get('HF_TOKEN') or os.environ.get('HUGGINGFACE_TOKEN')
             if not token:
@@ -34,7 +34,7 @@ def diarize_audio(audio, num_speakers=None):
                     token = None
             if not token:
                 raise RuntimeError(
-                    'Thiếu Hugging Face token. Chạy `hf auth login` hoặc đặt biến môi trường HF_TOKEN.'
+                    'Missing Hugging Face token. Run `hf auth login` or set the HF_TOKEN environment variable.'
                 )
             try:
                 try:
@@ -42,9 +42,9 @@ def diarize_audio(audio, num_speakers=None):
                 except TypeError:
                     pipe = Pipeline.from_pretrained(DIARIZATION_MODEL, use_auth_token=token)
             except Exception as exc:
-                raise RuntimeError(f'Không tải được {DIARIZATION_MODEL}: {exc}') from exc
+                raise RuntimeError(f'Unable to load {DIARIZATION_MODEL}: {exc}') from exc
             if pipe is None:
-                raise RuntimeError(f'Không tải được {DIARIZATION_MODEL}')
+                raise RuntimeError(f'Unable to load {DIARIZATION_MODEL}')
             if torch.cuda.is_available():
                 pipe.to(torch.device('cuda'))
             _diarization_pipeline = pipe
@@ -72,7 +72,7 @@ from online_streaming import bp as online_streaming_blueprint
 ROOT=Path(__file__).resolve().parent; PROJECT=ROOT.parent
 ASD=ROOT/'Light-ASD'; WEIGHT=ASD/'weight'/'pretrain_AVA_CVPR.model'; YUNET=ROOT/'face_detection_yunet_2023mar.onnx'
 FPS,W,H,SR=25,640,360,16000; HOP,CONTEXT=12,37
-app=Flask(__name__, static_folder=str(ROOT/'static'), static_url_path='/static'); app.config['MAX_CONTENT_LENGTH']=1024**3
+app=Flask(__name__, static_folder=str(ROOT/'static'), static_url_path=''); app.config['MAX_CONTENT_LENGTH']=1024**3
 app.register_blueprint(offline_blueprint)
 app.register_blueprint(online_streaming_blueprint)
 jobs={}; lock=threading.Lock(); asd_import_lock=threading.Lock(); engine=None; emotion_runtime=None
@@ -186,13 +186,16 @@ def process(job):
 @app.get('/')
 def home(): return send_file(ROOT/'static'/'index.html')
 
+@app.get('/video')
+def video_compat(): return send_file(ROOT/'static'/'index.html')
+
 @app.get('/online-stream')
 def online_stream_page(): return send_file(ROOT/'static'/'online_streaming'/'index.html')
 
 @app.post('/api/upload')
 def upload():
     f=request.files.get('video')
-    if not f or not f.filename: return jsonify(error='Chưa chọn video'),400
+    if not f or not f.filename: return jsonify(error='No video selected'),400
     jid=uuid.uuid4().hex; folder=ROOT/'runs'/jid; folder.mkdir(parents=True); src=folder/'input.video'; f.save(src)
     job={'src':src,'video':folder/'playback.mp4','status':'queued','video_ready':False,'processed':0,'total':0,'emotion_events':[],'error':None}
     with lock: jobs[jid]=job
@@ -210,4 +213,4 @@ def video(jid):
     if not job or not job.get('video_ready') or not job['video'].is_file(): return '',404
     return send_file(job['video'],mimetype='video/mp4',conditional=True)
 
-if __name__=='__main__': app.run(host='127.0.0.1',port=8000,threaded=True,debug=False)
+if __name__=='__main__': app.run(host='0.0.0.0',port=8000,threaded=True,debug=False)

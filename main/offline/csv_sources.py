@@ -44,7 +44,7 @@ def infer_iemocap_dialogue_id(filename: str) -> str:
     match = re.search(r"(Ses\d{2}[FM]_[^./\\]+)", stem, re.IGNORECASE)
     if not match:
         raise OfflineDataError(
-            f"Không suy ra được IEMOCAP dialogue_id từ tên file: {filename}"
+            f"Unable to infer the IEMOCAP dialogue_id from filename: {filename}"
         )
     return match.group(1)
 
@@ -61,7 +61,7 @@ def _meld_rows(dialogue_id: str) -> list[dict[str, Any]]:
         uid = _key(row["Utterance_ID"])
         ts = ts_by_utt.get(uid)
         if ts is None:
-            raise OfflineDataError(f"MELD thiếu timestamp: dialogue={did}, utterance={uid}")
+            raise OfflineDataError(f"Missing MELD timestamp: dialogue={did}, utterance={uid}")
         rows.append({
             "dialogue_id": did,
             "utterance_id": uid,
@@ -74,7 +74,7 @@ def _meld_rows(dialogue_id: str) -> list[dict[str, Any]]:
             "original_video": str(ts["original_video"]),
         })
     if not rows:
-        raise OfflineDataError(f"Không tìm thấy MELD Dialogue_ID={did} trong test_sent_emo.csv")
+        raise OfflineDataError(f"MELD Dialogue_ID={did} was not found in test_sent_emo.csv")
     return rows
 
 
@@ -103,11 +103,11 @@ def _iemocap_rows(dialogue_id: str) -> list[dict[str, Any]]:
         if not all_dialogue.empty:
             split_values = ", ".join(sorted(all_dialogue["split"].astype(str).unique()))
             raise OfflineDataError(
-                f"IEMOCAP dialogue {dialogue_id} tồn tại nhưng thuộc split={split_values}, "
-                "không thuộc test. Tập test hiện dùng Session 5, ví dụ: Ses05F_impro01.avi"
+                f"IEMOCAP dialogue {dialogue_id} exists but belongs to split={split_values}, "
+                "not the test split. The current test set uses Session 5, for example: Ses05F_impro01.avi"
             )
         raise OfflineDataError(
-            f"Không tìm thấy IEMOCAP dialogue {dialogue_id} trong iemocap_6class_split.csv"
+            f"IEMOCAP dialogue {dialogue_id} was not found in iemocap_6class_split.csv"
         )
     return rows
 
@@ -117,13 +117,13 @@ def check_file(dataset: str, filename: str, dialogue_id: str | None = None) -> d
     dataset = dataset.upper().strip()
     if dataset == "MELD":
         if not dialogue_id:
-            raise OfflineDataError("MELD cần Dialogue_ID để Check File")
+            raise OfflineDataError("MELD requires a Dialogue_ID")
         rows = _meld_rows(dialogue_id)
     elif dataset == "IEMOCAP":
         dialogue_id = dialogue_id or infer_iemocap_dialogue_id(filename)
         rows = _iemocap_rows(dialogue_id)
     else:
-        raise OfflineDataError(f"Dataset không hỗ trợ: {dataset}")
+        raise OfflineDataError(f"Unsupported dataset: {dataset}")
     return {
         "dataset": dataset,
         "dialogue_id": rows[0]["dialogue_id"],

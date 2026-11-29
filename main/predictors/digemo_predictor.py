@@ -80,7 +80,24 @@ class DiGemoPredictor(BasePredictor):
         self.n_classes = n_classes
     
     def predict(self, utterances: List[Utterance]) -> List[PredictionResult]:
-        """Predict emotions using DiGemo."""
+        """Predict each utterance from its dialogue prefix."""
+        import time
+        results = []
+        for index in range(len(utterances)):
+            if self.device.type == "cuda":
+                torch.cuda.synchronize(self.device)
+            started = time.perf_counter()
+            prefix_results = self._predict_full(utterances[:index + 1])
+            if self.device.type == "cuda":
+                torch.cuda.synchronize(self.device)
+            elapsed = time.perf_counter() - started
+            result = prefix_results[-1]
+            result.infer_seconds = round(elapsed, 6)
+            results.append(result)
+        return results
+
+    def _predict_full(self, utterances: List[Utterance]) -> List[PredictionResult]:
+        """Predict emotions using one full forward for a dialogue prefix."""
         if not utterances:
             return []
         

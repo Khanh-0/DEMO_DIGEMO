@@ -1,5 +1,6 @@
 """CRG-3 predictor for IEMOCAP."""
 import sys
+import time
 from typing import List
 import torch
 import numpy as np
@@ -69,8 +70,14 @@ class CRG3Predictor(BasePredictor):
                 "speaker": 0 if utt.speaker == "F" else 1,  # CRG-3 uses 0/1 for speakers
             })
             
-            # Predict with current history (causal)
+            # Predict with current history (causal) and time this prefix.
+            if self.device.type == "cuda":
+                torch.cuda.synchronize(self.device)
+            started = time.perf_counter()
             emotion_id, confidence, probs = self._forward(history)
+            if self.device.type == "cuda":
+                torch.cuda.synchronize(self.device)
+            infer_seconds = time.perf_counter() - started
             emotion_name = self.emotions.get(emotion_id, "unknown")
             
             result = PredictionResult(
@@ -85,7 +92,8 @@ class CRG3Predictor(BasePredictor):
                 emotion=emotion_name,
                 emotion_id=emotion_id,
                 confidence=confidence,
-                probabilities=probs
+                probabilities=probs,
+                infer_seconds=round(infer_seconds, 6)
             )
             results.append(result)
         

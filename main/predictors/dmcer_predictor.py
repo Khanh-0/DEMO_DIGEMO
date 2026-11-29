@@ -17,7 +17,7 @@ class DMCERPredictor(BasePredictor):
     """DMCER offline inference."""
     
     IEMOCAP_EMOTIONS = {0: "neu", 1: "fru", 2: "ang", 3: "sad", 4: "hap", 5: "exc"}
-    MELD_EMOTIONS = {0: "neutral", 1: "surprise", 2: "fear", 3: "sadness", 4: "joy", 5: "disgust", 6: "anger"}
+    MELD_EMOTIONS = {0: "neutral", 1: "joy", 2: "sadness", 3: "anger", 4: "surprise", 5: "fear", 6: "disgust"}
     
     def __init__(self, dataset: str = "IEMOCAP"):
         self.dataset = dataset
@@ -75,19 +75,27 @@ class DMCERPredictor(BasePredictor):
         if sample is None:
             raise ValueError(f"DMCER không có dialogue {dialogue_id} trong {path}")
         turns = sample["turns"]
-        text = torch.tensor([t["text_emb"] for t in turns], dtype=torch.float32)[None].to(self.device)
-        audio = torch.tensor([t["audio"] for t in turns], dtype=torch.float32)[None].to(self.device)
-        vision = torch.tensor([t["vision"] for t in turns], dtype=torch.float32)[None].to(self.device)
-        speakers = torch.tensor([[int(t["speaker_idx"]) for t in turns]], dtype=torch.long).to(self.device)
-        length = torch.tensor([len(turns)], dtype=torch.long).to(self.device)
-        labels = torch.full((1, len(turns)), -100, dtype=torch.long).to(self.device)
-        batch = {"text": text, "audio": audio, "vision": vision, "speakers": speakers, "length": length, "labels": labels}
-        with torch.inference_mode():
-            logits = self.model(batch, missing_modality_p=0.0)["logits"][0]
-            probs = torch.softmax(logits, dim=-1).cpu().numpy()
+        import time
         results=[]
-        for i,t in enumerate(turns):
-            eid=int(np.argmax(probs[i])); result=PredictionResult(model="DMCER",dataset=self.dataset,dialogue_id=str(dialogue_id),utterance_id=str(t.get("utterance_id",i)),speaker=str(t.get("speaker_idx",0)),start_time=float(t.get("start",0)),end_time=float(t.get("end",0)),text=str(t.get("text", "")),emotion=self.emotions.get(eid,"unknown"),emotion_id=eid,confidence=float(probs[i,eid]),probabilities=probs[i].tolist()); results.append(result)
+        for end in range(1, len(turns) + 1):
+            prefix = turns[:end]
+            if self.device.type == "cuda":
+                torch.cuda.synchronize(self.device)
+            started = time.perf_counter()
+            text = torch.tensor([t["text_emb"] for t in prefix], dtype=torch.float32)[None].to(self.device)
+            audio = torch.tensor([t["audio"] for t in prefix], dtype=torch.float32)[None].to(self.device)
+            vision = torch.tensor([t["vision"] for t in prefix], dtype=torch.float32)[None].to(self.device)
+            speakers = torch.tensor([[int(t["speaker_idx"]) for t in prefix]], dtype=torch.long).to(self.device)
+            length = torch.tensor([len(prefix)], dtype=torch.long).to(self.device)
+            labels = torch.full((1, len(prefix)), -100, dtype=torch.long).to(self.device)
+            batch = {"text": text, "audio": audio, "vision": vision, "speakers": speakers, "length": length, "labels": labels}
+            with torch.inference_mode():
+                logits = self.model(batch, missing_modality_p=0.0)["logits"][0, -1]
+                probs = torch.softmax(logits, dim=-1).cpu().numpy()
+            if self.device.type == "cuda":
+                torch.cuda.synchronize(self.device)
+            t = prefix[-1]
+            eid=int(np.argmax(probs)); result=PredictionResult(model="DMCER",dataset=self.dataset,dialogue_id=str(dialogue_id),utterance_id=str(t.get("utterance_id", end - 1)),speaker=str(t.get("speaker_idx",0)),start_time=float(t.get("start",0)),end_time=float(t.get("end",0)),text=str(t.get("text", "")),emotion=self.emotions.get(eid,"unknown"),emotion_id=eid,confidence=float(probs[eid]),probabilities=probs.tolist(),infer_seconds=round(time.perf_counter() - started, 6)); results.append(result)
         return results
 
     def predict(self, utterances: List[Utterance]) -> List[PredictionResult]:

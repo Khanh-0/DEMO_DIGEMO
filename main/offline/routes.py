@@ -4,6 +4,10 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import uuid
+import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+LOG = logging.getLogger(__name__)
 
 from flask import Blueprint, current_app, jsonify, request, send_file
 
@@ -24,7 +28,7 @@ def upload_video():
     """Normalize AVI/MKV/etc. to browser-compatible MP4 without model encoders."""
     uploaded = request.files.get("video")
     if not uploaded or not uploaded.filename:
-        return jsonify(error="Chưa chọn video offline"), 400
+        return jsonify(error="No offline video selected"), 400
     job_id = uuid.uuid4().hex
     folder = _offline_video_dir() / job_id
     folder.mkdir(parents=True, exist_ok=True)
@@ -42,7 +46,7 @@ def upload_video():
             raise RuntimeError(proc.stderr.decode(errors="replace")[-1000:])
     except Exception as exc:
         current_app.logger.exception("Offline video normalization failed")
-        return jsonify(error=f"Không chuẩn hóa được video cho trình duyệt: {exc}"), 400
+        return jsonify(error=f"Unable to normalize the video for browser playback: {exc}"), 400
     return jsonify(video_id=job_id, filename=uploaded.filename, video_url=f"/api/offline/video/{job_id}")
 
 
@@ -50,7 +54,7 @@ def upload_video():
 def offline_video(video_id):
     path = _offline_video_dir() / video_id / "playback.mp4"
     if not path.is_file():
-        return jsonify(error="Offline video không tồn tại"), 404
+        return jsonify(error="Offline video not found"), 404
     return send_file(path, mimetype="video/mp4", conditional=True)
 
 
@@ -85,4 +89,42 @@ def predict_route():
         # Never return Flask's HTML 500 page to the JSON frontend.
         current_app.logger.exception("Offline prediction failed")
         return jsonify(error=f"Offline prediction failed: {exc}"), 500
-    return jsonify(results=results, count=len(results))
+    return jsonify(results=results["results"], count=len(results["results"]), infer_seconds=results["infer_seconds"])
+
+
+@bp.post("/predict-all")
+def predict_all_route():
+    """Run all three offline models concurrently for one checked dialogue."""
+    data = request.get_json(silent=True) or {}
+    dataset = str(data.get("dataset", "")).upper().strip()
+    dialogue_id = str(data.get("dialogue_id", "")).strip()
+    models = ("CRG-3", "DiGemo", "DMCER")
+    if not dataset or not dialogue_id:
+        return jsonify(error="Dataset and dialogue_id are required"), 400
+
+    results_by_model = {}
+    timings = {}
+    errors = {}
+
+    def run_one(model):
+        try:
+            return model, predict_dialogue(dataset, model, dialogue_id), None
+        except Exception as exc:
+            LOG.exception("Offline prediction failed for %s", model)
+            return model, None, str(exc)
+
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="offline-model") as pool:
+        futures = [pool.submit(run_one, model) for model in models]
+        for future in as_completed(futures):
+            model, result, error = future.result()
+            if error:
+                errors[model] = error
+            else:
+                results_by_model[model] = result["results"]
+                timings[model] = result["infer_seconds"]
+
+    return jsonify(
+        model_results=results_by_model,
+        model_timings=timings,
+        model_errors=errors,
+    )

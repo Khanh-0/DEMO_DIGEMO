@@ -233,7 +233,7 @@ def upload():
     uploaded = request.files.get("video")
     dataset = str(request.form.get("dataset", "IEMOCAP")).upper()
     if dataset not in ("IEMOCAP", "MELD"): return jsonify(error="Dataset Online phải là IEMOCAP hoặc MELD"), 400
-    if not uploaded or not uploaded.filename: return jsonify(error="Chưa chọn video"), 400
+    if not uploaded or not uploaded.filename: return jsonify(error="No video selected"), 400
     _cleanup_old_jobs()
     jid = uuid.uuid4().hex; folder = _root()/jid; folder.mkdir(parents=True)
     source, playback = folder/"input.video", folder/"playback.mp4"; uploaded.save(source)
@@ -254,7 +254,7 @@ def delete_job(jid):
     job = _jobs.get(jid)
     if not job: return jsonify(error="Not found"), 404
     if job.get("status") in {"queued", "normalizing", "processing"}:
-        return jsonify(error="Job đang chạy, chưa thể xóa"), 409
+        return jsonify(error="The job is still running and cannot be deleted"), 409
     folder = Path(job["folder"])
     with _lock: _jobs.pop(jid, None)
     shutil.rmtree(folder, ignore_errors=True)

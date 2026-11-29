@@ -22,7 +22,8 @@ class Config:
     
     # Model checkpoints
     CRG3_IEMOCAP_CKPT: Path = PROJECT_ROOT / "CRG3" / "checkpoints" / "iemocap.pt"
-    CRG3_MELD_CKPT: Path = PROJECT_ROOT / "CRG3" / "checkpoints" / "meld.pt"
+    # Test Demo checkpoint; Real Demo uses CRG3/checkpoints/meld.pt in online_streaming/emotion_stream.py.
+    CRG3_MELD_CKPT: Path = PROJECT_ROOT / "CRG3" / "checkpoints" / "meld_1.pt"
     
     DIGEMO_IEMOCAP_CKPT: Path = PROJECT_ROOT / "checkpoints" / "digemo_iemocap.pth"
     DIGEMO_MELD_CKPT: Path = PROJECT_ROOT / "checkpoints" / "meld" / "digemo_meld.pth"

@@ -18,6 +18,7 @@ class PredictionResult:
     emotion_id: int  # emotion class index
     confidence: float  # 0.0-1.0
     probabilities: List[float]  # logits/probabilities for all classes
+    infer_seconds: float = 0.0  # time for this utterance/prefix inference
     
     def to_dict(self):
         return asdict(self)

@@ -33,11 +33,14 @@ class ASDStream:
         with _LIGHT_ASD_IMPORT_LOCK:
             import importlib
             sys.path.insert(0, str(self.asd_root))
-            # Other project components also expose a top-level `model` module.
-            # Remove a stale non-package before loading Light-ASD's package.
+            # Other project components also expose top-level `model` modules.
+            # Clear both the parent and submodule cache before loading
+            # Light-ASD's actual `model` package.
             stale_model = sys.modules.get("model")
             if stale_model is not None and not hasattr(stale_model, "__path__"):
                 sys.modules.pop("model", None)
+            sys.modules.pop("model.Model", None)
+            importlib.invalidate_caches()
             ASD_Model = importlib.import_module("model.Model").ASD_Model
             lossAV = importlib.import_module("loss").lossAV
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
