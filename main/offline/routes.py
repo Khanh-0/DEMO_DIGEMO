@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import uuid
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 LOG = logging.getLogger(__name__)
@@ -12,9 +13,12 @@ LOG = logging.getLogger(__name__)
 from flask import Blueprint, current_app, jsonify, request, send_file
 
 from .csv_sources import OfflineDataError, check_file
-from .model_runner import predict_dialogue
+from .model_runner import predict_dialogue, predict_full_dataset
 
 bp = Blueprint("offline", __name__, url_prefix="/api/offline")
+_full_jobs = {}
+_full_jobs_lock = threading.Lock()
+
 
 
 def _offline_video_dir() -> Path:
@@ -123,8 +127,50 @@ def predict_all_route():
                 results_by_model[model] = result["results"]
                 timings[model] = result["infer_seconds"]
 
-    return jsonify(
-        model_results=results_by_model,
-        model_timings=timings,
-        model_errors=errors,
-    )
+    return jsonify(model_results=results_by_model, model_timings=timings, model_errors=errors)
+
+
+@bp.post("/full-dataset/start")
+def full_dataset_start():
+    data = request.get_json(silent=True) or {}
+    dataset = str(data.get("dataset", "")).upper().strip()
+    if dataset not in {"MELD", "IEMOCAP"}:
+        return jsonify(error="Dataset must be MELD or IEMOCAP"), 400
+    job_id = uuid.uuid4().hex
+    job = {"job_id": job_id, "dataset": dataset, "status": "queued", "models": {}, "errors": {}}
+    with _full_jobs_lock:
+        _full_jobs[job_id] = job
+
+    def run_all():
+        def run_model(model):
+            try:
+                def progress(summary):
+                    with _full_jobs_lock:
+                        _full_jobs[job_id]["models"][model] = {"status": "running", **summary}
+                result = predict_full_dataset(dataset, model, progress=progress)
+                with _full_jobs_lock:
+                    _full_jobs[job_id]["models"][model] = {"status": "done", **result}
+            except Exception as exc:
+                LOG.exception("Full dataset prediction failed for %s", model)
+                with _full_jobs_lock:
+                    _full_jobs[job_id]["models"][model] = {"status": "error", "error": str(exc)}
+
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="full-dataset") as pool:
+            futures = [pool.submit(run_model, model) for model in ("CRG-3", "DiGemo", "DMCER")]
+            for future in as_completed(futures):
+                future.result()
+        with _full_jobs_lock:
+            _full_jobs[job_id]["status"] = "done"
+
+    threading.Thread(target=run_all, name=f"full-dataset-{job_id}", daemon=True).start()
+    return jsonify(job_id=job_id, status="queued")
+
+
+@bp.get("/full-dataset/status/<job_id>")
+def full_dataset_status(job_id):
+    with _full_jobs_lock:
+        job = _full_jobs.get(job_id)
+        if not job:
+            return jsonify(error="Full dataset job not found"), 404
+        return jsonify(job)
+

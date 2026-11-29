@@ -153,6 +153,38 @@
   updateDialogueField();
   $('dataset').addEventListener('change', () => { updateDialogueField(); invalidateOfflineCheck(); });
 
+  function renderFullDatasetSummary(data) {
+    const labels = MODEL_NAMES.map(model => {
+      const item = data.models?.[model] || {};
+      const progress = item.dialogues_total ? `${item.dialogues_processed || 0}/${item.dialogues_total}` : item.status || 'Queued';
+      const accuracy = item.accuracy != null ? `${(Number(item.accuracy) * 100).toFixed(1)}%` : '—';
+      const labelCounts = Object.entries(item.label_counts || {}).map(([label, count]) => `<span>${esc(label)} <strong>${count}</strong></span>`).join('') || '<span>No results</span>';
+      return `<div class="full-model-card"><b>${MODEL_LABELS[model]}</b><span>${item.status || 'Queued'} · ${progress}</span><strong>${accuracy}</strong><span>${Number(item.infer_seconds || 0).toFixed(2)}s infer</span><div>${labelCounts}</div>${item.error ? `<em>${esc(item.error)}</em>` : ''}</div>`;
+    }).join('');
+    $('offlineSummary').innerHTML = `<div class="full-dataset-summary"><h3>${data.status === 'done' ? 'Full Dataset Results' : 'Full Dataset Progress'}</h3><div class="full-model-grid">${labels}</div></div>`;
+  }
+
+  $('fullDataset').addEventListener('click', async () => {
+    const button = $('fullDataset');
+    button.disabled = true; $('offlinePredict').disabled = true; $('downloadCsv').disabled = true;
+    $('rows').innerHTML = '<tr><td colspan="10" class="empty-cell">Full Dataset mode does not render individual rows.</td></tr>';
+    try {
+      const response = await fetch('/api/offline/full-dataset/start', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({dataset:$('dataset').value})});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || 'Unable to start full dataset evaluation');
+      setStatus('Full Dataset evaluation started…');
+      const poll = async () => {
+        const statusResponse = await fetch(`/api/offline/full-dataset/status/${data.job_id}`);
+        const status = await statusResponse.json();
+        if (!statusResponse.ok) throw Error(status.error || 'Unable to read full dataset status');
+        renderFullDatasetSummary(status);
+        if (status.status === 'done') { setStatus('Full Dataset evaluation complete'); button.disabled = false; return; }
+        window.setTimeout(() => poll().catch(error => { setStatus(error.message, true); button.disabled = false; }), 1000);
+      };
+      await poll();
+    } catch (error) { setStatus(error.message, true); button.disabled = false; }
+  });
+
   $('offlinePredict').addEventListener('click', async () => {
     const file = $('offlineFile').files[0];
     if (!file) return setStatus('Please select a test video.', true);

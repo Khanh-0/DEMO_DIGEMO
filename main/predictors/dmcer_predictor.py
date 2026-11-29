@@ -23,6 +23,7 @@ class DMCERPredictor(BasePredictor):
         self.dataset = dataset
         self.emotions = self.IEMOCAP_EMOTIONS if dataset == "IEMOCAP" else self.MELD_EMOTIONS
         self.device = torch.device(config.DEVICE)
+        self._test_samples_by_dialogue = None
         self._load_model()
     
     def _load_model(self):
@@ -67,13 +68,19 @@ class DMCERPredictor(BasePredictor):
         self.model.eval()
         self.cfg = cfg
     
+    def _test_samples(self):
+        """Load DMCER JSONL once and index samples by dialogue ID."""
+        if self._test_samples_by_dialogue is None:
+            path = config.DMCER_IEMOCAP_DATA / "iemocap_test.jsonl" if self.dataset == "IEMOCAP" else config.DMCER_MELD_DATA / "test.jsonl"
+            samples = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self._test_samples_by_dialogue = {str(sample.get("dialog_id")): sample for sample in samples}
+        return self._test_samples_by_dialogue
+
     def predict_test_dialogue(self, dialogue_id: str) -> List[PredictionResult]:
         """Predict using DMCER's own preprocessed data_test JSONL."""
-        path = config.DMCER_IEMOCAP_DATA / "iemocap_test.jsonl" if self.dataset == "IEMOCAP" else config.DMCER_MELD_DATA / "test.jsonl"
-        samples = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        sample = next((x for x in samples if str(x.get("dialog_id")) == str(dialogue_id)), None)
+        sample = self._test_samples().get(str(dialogue_id))
         if sample is None:
-            raise ValueError(f"DMCER không có dialogue {dialogue_id} trong {path}")
+            raise ValueError(f"DMCER has no dialogue {dialogue_id} in its test JSONL")
         turns = sample["turns"]
         import time
         results=[]
