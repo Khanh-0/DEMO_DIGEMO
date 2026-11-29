@@ -130,7 +130,7 @@
     if (offlineVideoObjectUrl) { URL.revokeObjectURL(offlineVideoObjectUrl); offlineVideoObjectUrl = null; }
     $('offlineVideo').removeAttribute('src'); $('offlineVideo').load();
     const drop = $('offlineDrop'); const name = $('offlineFileName'); if (drop) drop.classList.toggle('has-file', Boolean(file)); if (name) name.textContent = file ? file.name : 'No file selected';
-    invalidateOfflineCheck(); setStatus(file ? `Selected ${file.name}. Click Run 3 Models to process the video.` : 'No video selected.');
+    invalidateOfflineCheck(); setStatus(file ? `Selected ${file.name}.Click Process Video to process the video.` : 'No video selected.');
   });
 
   let offlineRunToken = 0;
